@@ -53,7 +53,7 @@ test('captures a selfie and GPS, retains the form after a timeout and retries wi
   await expect(page.locator('#selfieStatus')).toContainText('Selfie captured');
   await page.locator('#verificationConsent').check(); await page.locator('#consent').check();
   await page.getByRole('button', { name: 'Submit Application' }).click();
-  await expect(page.locator('#formStatus')).toContainText('retry safely');
+  await expect(page.locator('#formStatus')).toContainText('We could not confirm your application');
   await expect(page.locator('#fullName')).toHaveValue('Kojo Driver');
   await page.getByRole('button', { name: 'Submit Application' }).click();
   await expect(page.locator('#formStatus')).toContainText('BBV-WEB-test-reference');

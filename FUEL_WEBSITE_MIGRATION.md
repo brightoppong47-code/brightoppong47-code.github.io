@@ -16,9 +16,9 @@ Companion backend PR: https://github.com/brightoppong47-code/bestbryt-fuel-credi
 
 ## Required before release
 
-1. Verify whether the old AppDeploy site has historical applications, customers, transactions or selfie files. A source snapshot does not back up business records. If records exist, create an authorized export and reconcile a reviewed mapping before retiring the old site.
+1. Create a verified backup of the existing Fuel App production database before deployment. The owner confirmed all business records are in the existing Fuel App; the AppDeploy website has no business records to import.
 2. Review and deploy the companion additive Convex backend with intake disabled, followed by the Fuel App frontend. It provides an owner-only Website Applications inbox, review history and backup support.
-3. Verify the production Convex deployment and actual staff portal URL. Production currently identified in the Fuel App's workflow is https://blissful-hawk-149.convex.cloud. No deployment key belongs in this website.
+3. Verify the production connection before activation. The Fuel App workflow identifies https://blissful-hawk-149.convex.cloud as production; the staff portal is https://fuel.bestbrytventures.com/. No deployment key belongs in this website.
 4. Review DOMAIN_SETUP.md, including the effect of assigning a domain to an account-level Pages site on other project URLs. Confirm existing app base paths and domain settings before switching.
 5. After approval and backend verification, activate WEBSITE_APPLICATIONS_ENABLED in Convex and applicationsEnabled in website/config.mjs. Publish the reviewed static artifact, connect bestbrytventures.com, verify HTTPS and Android association, and check staff/app links.
 
