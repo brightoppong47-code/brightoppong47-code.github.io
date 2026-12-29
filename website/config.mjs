@@ -1,7 +1,7 @@
-// Activate intake only after the tested Convex backend and historical backup are ready.
+// Publish after the compatible backend and SMS environment settings are ready.
 export const config = Object.freeze({
   convexUrl: 'https://blissful-hawk-149.convex.cloud',
   applicationsEnabled: false,
-  membersEnabled: false,
+  membersEnabled: true,
   staffPortalUrl: 'https://fuel.bestbrytventures.com/',
 });

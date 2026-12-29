@@ -45,6 +45,7 @@ async function signIn(page) {
   await page.getByRole('button', { name: 'Verify code', exact: true }).click();
 }
 test('public homepage works on a phone and keeps unactivated accounts disabled', async ({ page }) => {
+  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('FUEL TODAY.');
