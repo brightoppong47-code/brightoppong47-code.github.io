@@ -1,34 +1,25 @@
-# BEST BRYT VENTURES website migration
+# BEST BRYT website migration
 
-Intended public domain: **bestbrytventures.com**.
-Chosen backend: **the existing BESTBRYT Fuel App Convex database**.
-Existing Fuel App repository: https://github.com/brightoppong47-code/bestbryt-fuel-credit
-Its Pages workflow currently builds against https://blissful-hawk-149.convex.cloud.
+Public domain selected by the owner: **bestbrytventures.com**.
+Backend selected by the owner: **the existing BESTBRYT Fuel App Convex database**.
 
-## Source transfer
+## Implemented in this draft
 
-The fuel-website directory contains all 13 text source files from AppDeploy production app best-bryt-ventures-dotxd6, version 1792873411912, unchanged. It includes the three SVG resources returned by the source inventory. This is a source snapshot for migration, not a working Convex conversion.
+- Preserved all 13 original AppDeploy text source files unchanged in fuel-website/ from production app best-bryt-ventures-dotxd6, version 1792873411912.
+- Added the independent public website in website/ with the existing logo, vehicle illustrations, colours and homepage content. Staff operations link to the existing Fuel App instead of duplicating its financial calculations.
+- Replaced the public application submission with the Convex intake action websiteApplications:submit. The form captures a compressed selfie and GPS/digital address, validates consent and preserves a payload-bound retry key on a failed submission. No personal fields or photos are written to browser storage.
+- Added unit tests and isolated browser tests with dummy GPS/camera and mocked API responses; no test sends a real application.
+- Added a static artifact builder retaining the existing Android assetlinks file. The root page and Android verification remain unchanged in the branch. The old AppDeploy backend is excluded from the release artifact.
+- Added validation and a manual publishing workflow. Merely merging this PR does not invoke that publishing workflow. Website intake remains disabled in website/config.mjs.
 
-The root index.html, .nojekyll and .well-known/assetlinks.json are unchanged. No DNS change, production deployment, customer export or database write has been made.
+Companion backend PR: https://github.com/brightoppong47-code/bestbryt-fuel-credit/pull/25
 
-The original source uses @appdeploy/client and @appdeploy/sdk for authentication, API calls, database access and photo storage. AppDeploy injects these dependencies; the exported package.json does not install them. GitHub Pages cannot run backend/index.ts. Do not publish this snapshot as the migrated application.
+## Required before release
 
-## Integration findings
+1. Verify whether the old AppDeploy site has historical applications, customers, transactions or selfie files. A source snapshot does not back up business records. If records exist, create an authorized export and reconcile a reviewed mapping before retiring the old site.
+2. Review and deploy the companion additive Convex backend with intake disabled, followed by the Fuel App frontend. It provides an owner-only Website Applications inbox, review history and backup support.
+3. Verify the production Convex deployment and actual staff portal URL. Production currently identified in the Fuel App's workflow is https://blissful-hawk-149.convex.cloud. No deployment key belongs in this website.
+4. Review DOMAIN_SETUP.md, including the effect of assigning a domain to an account-level Pages site on other project URLs. Confirm existing app base paths and domain settings before switching.
+5. After approval and backend verification, activate WEBSITE_APPLICATIONS_ENABLED in Convex and applicationsEnabled in website/config.mjs. Publish the reviewed static artifact, connect bestbrytventures.com, verify HTTPS and Android association, and check staff/app links.
 
-The AppDeploy site uses fuel_credit_applications, fuel_credit_customers and fuel_credit_transactions. The existing Convex app uses drivers, transactions, payments, branches and Convex Auth. The schemas and monetary rules differ, so copying table records directly would be incorrect.
-
-Convex driver registration requires an active branch, Ghana Card number, account sequence, authenticated registrar and a trading code. Existing driver registration may also create a Smart Trading request. Public website applications must enter a separate review queue before an authorized registration; they must not directly create fuel, payments or trading requests.
-
-Use the Fuel App's existing server-side role and branch checks. Keep fuel issuance, collections and reports in the existing app so the website does not introduce a second financial rules engine.
-
-## Remaining release requirements
-
-1. Back up and inventory all AppDeploy applications, customer records, transactions and selfie files through an authorized export. Source access alone is not a data backup.
-2. Add an isolated website application-review queue to the existing Convex project; enforce owner-only review, bounded queries, validation and duplicate submission protection.
-3. Adapt public application capture, photo storage and administrator access to Convex. Preserve the existing homepage design and route operational staff to the existing Fuel App.
-4. Prepare a reviewed mapping/import for any historical AppDeploy records, including source IDs, customer matches and reconciliation of principal, interest and payments. Do not insert old transactions into live financial tables without reconciliation.
-5. Validate authorization, application submission, retry behavior, camera/GPS capture, records and monetary totals in an isolated environment.
-6. Prepare the static build and deployment workflow while retaining Android verification files.
-7. Inspect the current DNS and GitHub Pages settings, configure bestbrytventures.com and HTTPS after the build is ready, and retain all Smart Trading and All Saints Computers subdomain records.
-
-Do not place deploy keys, database exports or personal customer data in this public repository.
+The old AppDeploy application is retained. No production deployment, customer/financial record import, backend environment change or DNS modification has been performed.

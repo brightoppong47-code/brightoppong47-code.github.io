@@ -1,0 +1,33 @@
+name: Validate fuel website migration
+on:
+  push:
+    branches: [fuel-website-migration]
+  pull_request:
+    paths: ['website/**', '.well-known/**', '.github/workflows/validate-fuel-website.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test website/test/*.test.mjs
+      - run: npm ci
+        working-directory: website
+      - run: npx playwright install chromium --with-deps
+        working-directory: website
+      - run: npm run test:browser
+        working-directory: website
+      - run: node website/build.mjs
+      - name: Verify Android association is unchanged
+        run: cmp .well-known/assetlinks.json website-dist/.well-known/assetlinks.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bestbryt-website-preview
+          path: website-dist/
+          include-hidden-files: true
+          retention-days: 14
