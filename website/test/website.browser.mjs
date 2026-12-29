@@ -2,8 +2,11 @@ import { test, expect } from '@playwright/test';
 
 async function fixture(page) {
   const calls = [];
-  await page.route('https://**', async route => {
-    if (route.request().url() === 'https://example.convex.cloud/api/action') {
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1') return route.continue();
+    if (url.href === 'https://example.convex.cloud/api/action') {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' } });
       calls.push(JSON.parse(route.request().postData()));
       if (calls.length === 1) return route.abort('timedout');
       return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ status: 'success', value: { reference: 'BBV-WEB-test-reference' } }) });
@@ -54,6 +57,7 @@ test('captures a selfie and GPS, retains the form after a timeout and retries wi
   await page.locator('#verificationConsent').check(); await page.locator('#consent').check();
   await page.getByRole('button', { name: 'Submit Application' }).click();
   await expect(page.locator('#formStatus')).toContainText('We could not confirm your application');
+  expect(calls).toHaveLength(1);
   await expect(page.locator('#fullName')).toHaveValue('Kojo Driver');
   await page.getByRole('button', { name: 'Submit Application' }).click();
   await expect(page.locator('#formStatus')).toContainText('BBV-WEB-test-reference');
