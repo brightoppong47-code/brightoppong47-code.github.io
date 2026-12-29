@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test website/test/api.test.mjs
+      - run: node --test website/test/*.test.mjs
       - run: node website/build.mjs
       - name: Preserve Android verification
         run: cmp .well-known/assetlinks.json website-dist/.well-known/assetlinks.json

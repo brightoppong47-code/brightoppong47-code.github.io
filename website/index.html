@@ -22,7 +22,7 @@
           >
           <button class="menu" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="navigation">☰</button>
           <div class="links referenceLinks" id="navigation">
-            <a href="#home">Home</a><a href="#how">How it works</a><a href="#services">Our service</a><a href="#online-application">Apply online</a><a href="#contact">Contact</a><a class="staffPortal" href="https://fuel.bestbrytventures.com/">Staff sign in</a>
+            <a href="#home">Home</a><a href="#how">How it works</a><a href="#services">Our service</a><a href="#online-application">Customer sign in</a><a href="#contact">Contact</a><a class="staffPortal" href="https://fuel.bestbrytventures.com/">Staff sign in</a>
           </div>
         </nav>
         <div class="heroGrid">
@@ -33,7 +33,7 @@
               Supporting drivers. Empowering businesses. Keeping Ghana moving with reliable fuel credit for registered customers.
             </p>
             <div class="actions">
-              <a class="btn primary" href="#apply">Apply for Fuel Credit</a
+              <a class="btn primary" href="#apply">Register Online</a
               ><a
                 class="btn secondary"
                 href="https://wa.me/233549737374?text=Hello%20BEST%20BRYT%20VENTURES%2C%20I%20want%20to%20enquire%20about%20fuel%20on%20credit."
@@ -115,24 +115,32 @@
         </div>
       </section>
       <section class="formSection" id="online-application">
-  <div class="formIntro"><span class="eyebrow">ONLINE APPLICATION</span><h2>Apply for fuel credit</h2><p>Complete this short form. Our team will review your request and contact you. Submitting an application does not guarantee approval.</p><div class="privacyNote">Only provide information needed for this application. Your GPS/location and selfie are used for application verification and manual review. Do not enter your Ghana Card number, bank PIN, MoMo PIN or password.</div></div>
-  <form class="creditForm" id="creditForm">
+  <div class="formIntro"><span class="eyebrow">ONLINE APPLICATION</span><h2>Online customer account</h2><p>Sign in with an SMS code, register and wait for admin or your assigned Risk Manager to verify you. Fuel requests unlock after verification.</p><div class="privacyNote">Only provide information needed for this application. Your GPS/location and selfie are used for application verification and manual review. Do not enter your Ghana Card number, bank PIN, MoMo PIN or password.</div></div>
+  <div class="applyBox full" id="customerAccount">
+    <form id="smsSignIn"><label for="signInPhone">Phone number</label><input id="signInPhone" type="tel" autocomplete="tel" required placeholder="024 123 4567"><button class="btn primary" type="submit">Send SMS code</button></form>
+    <form id="smsVerify" hidden><label for="smsCode">Six-digit SMS code</label><input id="smsCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required><button class="btn primary" type="submit">Verify code</button></form>
+    <p id="accountStatus" role="status" aria-live="polite"></p>
+    <div id="accountControls" hidden><button type="button" id="refreshAccount" class="captureBtn">Refresh account status</button><button type="button" id="customerLogout" class="captureBtn">Sign out</button></div>
+  </div>
+  <form class="creditForm" id="creditForm" hidden>
     <div class="honeypot" aria-hidden="true"><label for="companyWebsite">Leave blank</label><input id="companyWebsite" name="companyWebsite" tabindex="-1" autocomplete="off"></div>
+    <div class="field"><label for="branchId">Preferred branch *</label><select id="branchId" name="branchId" required><option value="">Loading branches…</option></select></div>
     <div class="field"><label for="fullName">Full name *</label><input id="fullName" name="fullName" autocomplete="name" required maxlength="100"></div>
-    <div class="field"><label for="phone">Phone / WhatsApp *</label><input id="phone" name="phone" type="tel" autocomplete="tel" required maxlength="20" placeholder="e.g. 054 123 4567"></div>
-    <div class="field"><label for="businessName">Business / trading name</label><input id="businessName" name="businessName" maxlength="120"></div>
+
+    
     <div class="field"><label for="vehicleType">Vehicle type *</label><select id="vehicleType" name="vehicleType" required><option value="">Select vehicle type</option><option>Taxi</option><option>Trotro / Minibus</option><option>Commercial van</option><option>Truck</option><option>Ride-hailing car</option><option>Other</option></select></div>
     <div class="field"><label for="vehicleNumber">Vehicle registration *</label><input id="vehicleNumber" name="vehicleNumber" required maxlength="30" placeholder="e.g. GW 1234-26"></div>
     <div class="field"><label for="location">Operating area *</label><input id="location" name="location" required maxlength="100" placeholder="Town / area"></div>
-    <div class="field full verificationBox"><label for="gpsAddress">GPS / Digital address *</label><div class="gpsRow"><input id="gpsAddress" name="gpsAddress" maxlength="120" placeholder="e.g. GA-123-4567 or capture phone GPS"><button id="getGps" class="captureBtn" type="button">Use My GPS</button></div><input id="gpsLatitude" name="gpsLatitude" type="hidden"><input id="gpsLongitude" name="gpsLongitude" type="hidden"><input id="gpsAccuracy" name="gpsAccuracy" type="hidden"><p id="gpsStatus" class="captureStatus" aria-live="polite"></p><small>Used only to help verify the location provided with this application. Your browser will ask permission before sharing GPS.</small></div>
+    <div class="field full verificationBox"><label for="gpsAddress">Current location or GPS code *</label><div class="gpsRow"><input id="gpsAddress" name="gpsAddress" maxlength="120" placeholder="Enter GPS code, e.g. GA-123-4567"><button id="getGps" class="captureBtn" type="button">Use My Current Location</button></div><input id="gpsLatitude" name="gpsLatitude" type="hidden"><input id="gpsLongitude" name="gpsLongitude" type="hidden"><input id="gpsAccuracy" name="gpsAccuracy" type="hidden"><p id="gpsStatus" class="captureStatus" aria-live="polite"></p><small>Used only to help verify the location provided with this application. Your browser will ask permission before sharing GPS.</small></div>
     <div class="field full verificationBox"><label for="selfie">Selfie for identity verification *</label><div class="selfieCamera"><video id="selfiePreview" playsinline muted class="hidden"></video><img id="selfieCaptured" class="hidden" alt="Captured selfie preview"><div class="selfieActions"><button type="button" id="startSelfieCamera">Open Selfie Camera</button><button type="button" id="captureSelfie" class="hidden">Take Selfie</button><button type="button" id="retakeSelfie" class="hidden">Retake</button></div><p id="selfieStatus" class="captureStatus" aria-live="polite">No selfie captured yet.</p></div><small>Use the camera inside this page. It captures a smaller verification photo to reduce memory use and keep the form responsive. Stored privately for manual review only.</small></div>
-    <div class="field"><label for="creditAmount">Fuel credit requested (GH₵) *</label><input id="creditAmount" name="creditAmount" type="number" required min="1" max="1000000" step="0.01" placeholder="Amount"></div>
-    <div class="field"><label for="fuelFrequency">Fuel frequency</label><select id="fuelFrequency" name="fuelFrequency"><option value="">Select</option><option>Daily</option><option>Several times a week</option><option>Weekly</option><option>Occasionally</option></select></div>
-    <div class="field full"><label for="notes">Additional note</label><textarea id="notes" name="notes" maxlength="500" rows="4" placeholder="Anything our team should know?"></textarea></div>
+    
+    
+    
     <label class="consent full"><input id="verificationConsent" name="verificationConsent" type="checkbox" required><span>I agree that my selfie and location may be collected and reviewed by BEST BRYT VENTURES to verify this application.</span></label>
     <label class="consent full"><input id="consent" name="consent" type="checkbox" required><span>I confirm these details are correct and agree that BEST BRYT VENTURES may contact me about this application.</span></label>
-    <div class="full"><button class="btn primary submitBtn" type="submit">Submit Application</button><p id="formStatus" class="formStatus" role="status" aria-live="polite"></p></div>
+    <div class="full"><button class="btn primary submitBtn" type="submit">Submit Registration</button><p id="formStatus" class="formStatus" role="status" aria-live="polite"></p></div>
   </form>
+  <form id="fuelRequestForm" class="creditForm" hidden><div class="field"><label for="fuelAmount">Fuel requested (GH₵)</label><input id="fuelAmount" type="number" min="1" max="1000000" step="0.01" required></div><button class="btn primary" type="submit">Request fuel</button><p id="fuelRequestStatus" role="status" aria-live="polite"></p></form>
 </section>
       <section class="contact" id="contact">
         <div>

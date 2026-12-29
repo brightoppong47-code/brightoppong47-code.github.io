@@ -1,19 +1,32 @@
 import { test, expect } from '@playwright/test';
 
 async function fixture(page) {
-  const calls = [];
+  const calls = [], state = { status: 'new', failRegistration: true };
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.hostname === '127.0.0.1') return route.continue();
-    if (url.href === 'https://example.convex.cloud/api/action') {
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' } });
-      calls.push(JSON.parse(route.request().postData()));
-      if (calls.length === 1) return route.abort('timedout');
-      return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ status: 'success', value: { reference: 'BBV-WEB-test-reference' } }) });
+    if (url.hostname === 'example.convex.cloud' && url.pathname.startsWith('/api/')) {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const call = JSON.parse(route.request().postData()); calls.push(call);
+      const name = call.path.split(':')[1];
+      let value;
+      if (name === 'publicBranches') value = [{ id: 'branch-test', name: 'Swedru' }];
+      else if (name === 'requestCode') value = { challengeId: 'challenge-test', expiresIn: 300 };
+      else if (name === 'verifyCode') value = { sessionToken: 'a'.repeat(64) };
+      else if (name === 'myProfile') value = { phone: '0541234567', status: state.status, latestRequest: state.latestRequest || null };
+      else if (name === 'register') {
+        state.status = 'pending';
+        if (state.failRegistration) { state.failRegistration = false; return route.abort('timedout'); }
+        value = { status: 'pending' };
+      } else if (name === 'requestFuel') { value = { reference: 'fuel-test' }; state.latestRequest = { reference: 'fuel-test', amountGhs: 200, status: 'pending' }; }
+      else if (name === 'logout') value = null;
+      else throw new Error('Unexpected external request: ' + call.path);
+      return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify({ status: 'success', value }) });
     }
     return route.abort();
   });
-  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={applicationsEnabled:true,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
+  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:true,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
       const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
@@ -22,47 +35,87 @@ async function fixture(page) {
     } });
     Object.defineProperty(navigator.geolocation, 'getCurrentPosition', { value: success => success({ coords: { latitude: 5.5, longitude: -0.2, accuracy: 10 } }) });
   });
-  return calls;
+  return { calls, state };
 }
-
-test('public homepage works on a phone, keeps financial details private and opens navigation', async ({ page }) => {
+async function signIn(page) {
+  await page.goto('/');
+  await page.getByLabel('Phone number', { exact: true }).fill('0541234567');
+  await page.getByRole('button', { name: 'Send SMS code' }).click();
+  await page.getByLabel('Six-digit SMS code').fill('123456');
+  await page.getByRole('button', { name: 'Verify code', exact: true }).click();
+}
+test('public homepage works on a phone and keeps unactivated accounts disabled', async ({ page }) => {
+  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('FUEL TODAY.');
-  await expect(page.getByRole('button', { name: 'Submit Application' })).toBeDisabled();
-  await expect(page.getByText('Outstanding (GH₵)')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send SMS code' })).toBeDisabled();
+  await expect(page.locator('#fuelRequestForm')).toBeHidden();
   await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('link', { name: 'Staff sign in' })).toBeVisible();
   await page.getByRole('link', { name: 'Contact', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
-
-test('captures a selfie and GPS, retains the form after a timeout and retries with the same request key', async ({ page }) => {
-  const calls = await fixture(page);
-  await page.goto('/');
+test('SMS sign-in, GPS and selfie registration recover a lost response through account refresh; verification unlocks fuel', async ({ page }) => {
+  const { calls, state } = await fixture(page);
+  await signIn(page);
+  await expect(page.locator('#creditForm')).toBeVisible();
+  await expect(page.locator('#fuelRequestForm')).toBeHidden();
+  await expect(page.locator('#smsCode')).toHaveValue('');
   await page.getByLabel('Full name', { exact: false }).fill('Kojo Driver');
-  await page.getByLabel('Phone / WhatsApp', { exact: false }).fill('0541234567');
+  await page.getByLabel('Preferred branch', { exact: false }).selectOption('branch-test');
   await page.getByLabel('Vehicle type', { exact: false }).selectOption('Taxi');
   await page.getByLabel('Vehicle registration', { exact: false }).fill('GW 1234-26');
   await page.getByLabel('Operating area', { exact: false }).fill('Swedru');
-  await page.getByLabel('Fuel credit requested', { exact: false }).fill('200');
-  await page.getByRole('button', { name: 'Use My GPS' }).click();
+  await page.getByRole('button', { name: 'Use My Current Location' }).click();
   await expect(page.locator('#gpsStatus')).toContainText('Location captured');
   await page.getByRole('button', { name: 'Open Selfie Camera' }).click();
-  await expect(page.locator('#selfieStatus')).toContainText('Centre your face');
   await expect.poll(() => page.locator('#selfiePreview').evaluate(video => video.videoWidth)).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Take Selfie', exact: true }).click();
-  await expect(page.locator('#selfieStatus')).toContainText('Selfie captured');
   await page.locator('#verificationConsent').check(); await page.locator('#consent').check();
-  await page.getByRole('button', { name: 'Submit Application' }).click();
-  await expect(page.locator('#formStatus')).toContainText('We could not confirm your application');
-  expect(calls).toHaveLength(1);
+  await page.getByRole('button', { name: 'Submit registration', exact: false }).click();
+  await expect(page.locator('#accountStatus')).toContainText('connection could not be confirmed');
   await expect(page.locator('#fullName')).toHaveValue('Kojo Driver');
-  await page.getByRole('button', { name: 'Submit Application' }).click();
-  await expect(page.locator('#formStatus')).toContainText('BBV-WEB-test-reference');
-  expect(calls).toHaveLength(2); expect(calls[0].args.requestId).toBe(calls[1].args.requestId);
-  expect(calls[1].args.gpsLatitude).toBe(5.5); expect(calls[1].args.selfieDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+  expect(calls.filter(c => c.path.endsWith(':register'))).toHaveLength(1);
+  const registration = calls.find(c => c.path.endsWith(':register')).args;
+  expect(registration.gpsLatitude).toBe(5.5); expect(registration.gpsAddress).toBe('');
+  expect(registration.selfieDataUrl).toMatch(/^data:image\/jpeg;base64,/);
+  await page.locator('#refreshAccount').click();
+  await expect(page.locator('#accountStatus')).toContainText('Waiting for admin');
+  await expect(page.locator('#creditForm')).toBeHidden();
+  await expect(page.locator('#fuelRequestForm')).toBeHidden();
+  state.status = 'verified';
+  await page.locator('#refreshAccount').click();
+  await expect(page.locator('#fuelRequestForm')).toBeVisible();
+  await page.locator('#fuelAmount').fill('200');
+  await page.getByRole('button', { name: 'Request fuel', exact: true }).click();
+  await expect(page.locator('#fuelRequestStatus')).toContainText('fuel-test');
+  await page.getByRole('button', { name: 'Request fuel', exact: true }).click();
+  await expect.poll(() => calls.filter(c => c.path.endsWith(':requestFuel')).length).toBe(2);
+  const fuel = calls.filter(c => c.path.endsWith(':requestFuel'));
+  expect(fuel[0].args.requestId).toBe(fuel[1].args.requestId);
+  state.latestRequest = { ...state.latestRequest, status: 'fulfilled', note: 'Issued at branch' };
+  await page.locator('#refreshAccount').click();
+  await expect(page.locator('#fuelRequestStatus')).toContainText('fulfilled');
+  await page.getByRole('button', { name: 'Request fuel', exact: true }).click();
+  await expect.poll(() => calls.filter(c => c.path.endsWith(':requestFuel')).length).toBe(3);
+  expect(calls.filter(c => c.path.endsWith(':requestFuel'))[2].args.requestId).not.toBe(fuel[0].args.requestId);
+  await page.locator('#customerLogout').click();
+  await expect(page.locator('#smsSignIn')).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('bbv-customer-session'))).toBeNull();
+});
+test('a manual GPS code clears captured coordinates', async ({ page }) => {
+  await fixture(page); await signIn(page);
+  await page.getByRole('button', { name: 'Use My Current Location' }).click();
+  await expect(page.locator('#gpsLatitude')).toHaveValue('5.5');
+  await page.locator('#gpsAddress').fill('GA-123-4567');
+  await expect(page.locator('#gpsLatitude')).toHaveValue('');
+  await expect(page.locator('#gpsLongitude')).toHaveValue('');
+  await page.locator('#fullName').fill('Private unfinished registration');
+  await page.locator('#customerLogout').click();
   await expect(page.locator('#fullName')).toHaveValue('');
-  expect(await page.evaluate(() => sessionStorage.getItem('bbv-application-attempt'))).toBeNull();
+  await expect(page.locator('#gpsAddress')).toHaveValue('');
+  await expect(page.locator('#signInPhone')).toHaveValue('');
+  await expect(page.locator('#smsSignIn')).toBeVisible();
 });
