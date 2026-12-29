@@ -1,9 +1,10 @@
+import { validateLocation } from './location.mjs';
 export function validateApplication(data) {
   for (const field of ['fullName', 'phone', 'vehicleType', 'vehicleNumber', 'location']) {
     if (!String(data[field] ?? '').trim()) throw new Error('Complete all required application fields.');
   }
   if (!data.consent || !data.verificationConsent) throw new Error('Confirm both application and verification consent.');
-  if (!data.gpsAddress.trim() && (data.gpsLatitude === undefined || data.gpsLongitude === undefined)) throw new Error('Enter your digital address or use My GPS.');
+  validateLocation(data);
   if (!Number.isFinite(data.creditAmount) || data.creditAmount <= 0 || data.creditAmount > 1000000 || Math.abs(data.creditAmount * 100 - Math.round(data.creditAmount * 100)) > 0.000001) throw new Error('Enter a fuel amount with at most two decimal places.');
   if (!data.selfieDataUrl) throw new Error('Take a verification selfie before submitting.');
   if (data.companyWebsite) throw new Error('Please refresh the application form.');

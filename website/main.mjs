@@ -1,5 +1,6 @@
 import { config } from './config.mjs';
 import { sendApplication, submissionKey } from './api.mjs';
+import { captureLocation } from './location.mjs';
 
 const $ = selector => document.querySelector(selector);
 const form = $('#creditForm');
@@ -9,6 +10,10 @@ const video = $('#selfiePreview');
 const preview = $('#selfieCaptured');
 const cameraMessage = $('#selfieStatus');
 const gpsMessage = $('#gpsStatus');
+$('#gpsAddress').addEventListener('input', () => {
+  for (const name of ['gpsLatitude', 'gpsLongitude', 'gpsAccuracy']) $('#' + name).value = '';
+  gpsMessage.textContent = $('#gpsAddress').value.trim() ? 'GPS code entered manually. Current-location coordinates are not used.' : '';
+});
 let stream = null;
 let selfie = '';
 let busy = false;
@@ -76,9 +81,13 @@ $('#getGps').addEventListener('click', () => {
   if (!navigator.geolocation) { gpsMessage.textContent = 'Enter your digital address instead.'; return; }
   const button = $('#getGps'); button.disabled = true; gpsMessage.textContent = 'Getting your location…';
   navigator.geolocation.getCurrentPosition(position => {
-    $('#gpsLatitude').value = String(position.coords.latitude); $('#gpsLongitude').value = String(position.coords.longitude);
-    $('#gpsAccuracy').value = String(position.coords.accuracy);
-    gpsMessage.textContent = `Location captured (accuracy ${Math.round(position.coords.accuracy)} m).`; button.disabled = false;
+    try {
+      const location = captureLocation(position.coords);
+      for (const [name, value] of Object.entries(location)) $('#' + name).value = String(value);
+      $('#gpsAddress').value = '';
+      gpsMessage.textContent = `Location captured: ${location.gpsLatitude.toFixed(6)}, ${location.gpsLongitude.toFixed(6)} (accuracy ${Math.round(location.gpsAccuracy)} m). This is your current position, not a GhanaPost GPS code.`;
+    } catch (error) { gpsMessage.textContent = error.message; }
+    finally { button.disabled = false; }
   }, () => { gpsMessage.textContent = 'Location could not be captured. Enter your digital address instead.'; button.disabled = false; }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 });
 

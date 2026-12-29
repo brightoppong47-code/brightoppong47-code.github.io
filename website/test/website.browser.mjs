@@ -47,7 +47,7 @@ test('captures a selfie and GPS, retains the form after a timeout and retries wi
   await page.getByLabel('Vehicle registration', { exact: false }).fill('GW 1234-26');
   await page.getByLabel('Operating area', { exact: false }).fill('Swedru');
   await page.getByLabel('Fuel credit requested', { exact: false }).fill('200');
-  await page.getByRole('button', { name: 'Use My GPS' }).click();
+  await page.getByRole('button', { name: 'Use My Current Location' }).click();
   await expect(page.locator('#gpsStatus')).toContainText('Location captured');
   await page.getByRole('button', { name: 'Open Selfie Camera' }).click();
   await expect(page.locator('#selfieStatus')).toContainText('Centre your face');
