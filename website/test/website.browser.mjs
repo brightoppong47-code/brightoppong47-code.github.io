@@ -112,4 +112,10 @@ test('a manual GPS code clears captured coordinates', async ({ page }) => {
   await page.locator('#gpsAddress').fill('GA-123-4567');
   await expect(page.locator('#gpsLatitude')).toHaveValue('');
   await expect(page.locator('#gpsLongitude')).toHaveValue('');
+  await page.locator('#fullName').fill('Private unfinished registration');
+  await page.locator('#customerLogout').click();
+  await expect(page.locator('#fullName')).toHaveValue('');
+  await expect(page.locator('#gpsAddress')).toHaveValue('');
+  await expect(page.locator('#signInPhone')).toHaveValue('');
+  await expect(page.locator('#smsSignIn')).toBeVisible();
 });

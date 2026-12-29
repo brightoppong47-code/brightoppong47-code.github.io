@@ -65,7 +65,8 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
   });
   $('#refreshAccount').addEventListener('click', event => void run(event.target, refresh));
   $('#customerLogout').addEventListener('click', event => void run(event.target, async () => {
-    await call('mutation', 'logout', { sessionToken }); sessionToken = '';
+    await call('mutation', 'logout', { sessionToken }); sessionToken = ''; challengeId = ''; requestId = ''; requestAmount = '';
+    onRegistered(); $('#fuelRequestForm').reset(); $('#fuelRequestStatus').textContent = ''; $('#smsSignIn').reset(); $('#smsVerify').reset();
     try { sessionStorage.removeItem(storageKey); } catch { /* memory only */ }
     form.hidden = true; $('#fuelRequestForm').hidden = true; $('#accountControls').hidden = true; $('#smsSignIn').hidden = false; message('Signed out.');
   }));
