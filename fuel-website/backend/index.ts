@@ -1,0 +1,101 @@
+import { router, json, error, db, storage, requireAuth, requireAdminEmailAllowlist } from '@appdeploy/sdk';
+
+const ADMIN_EMAILS = ['brightoppong47@gmail.com'];
+
+interface ApplicationInput {
+  fullName?: unknown;
+  phone?: unknown;
+  businessName?: unknown;
+  vehicleType?: unknown;
+  vehicleNumber?: unknown;
+  location?: unknown;
+  gpsAddress?: unknown;
+  gpsLatitude?: unknown;
+  gpsLongitude?: unknown;
+  gpsAccuracy?: unknown;
+  creditAmount?: unknown;
+  fuelFrequency?: unknown;
+  notes?: unknown;
+  selfieDataUrl?: unknown;
+  consent?: unknown;
+  verificationConsent?: unknown;
+}
+
+function clean(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+function customerCode(id:string):string{return 'BBV-C'+id.replace(/[^a-zA-Z0-9]/g,'').slice(0,6).toUpperCase();}
+function transactionCode(id:string,type:string):string{return 'BBV-'+(type==='payment'?'PAY':'FUEL')+'-'+id.replace(/[^a-zA-Z0-9]/g,'').slice(0,7).toUpperCase();}
+
+export const handler = router({
+  'GET /api/_healthcheck': [async () => json({ message: 'Success' })],
+  'POST /api/applications': [async ({ body }) => {
+    const input = (body || {}) as ApplicationInput;
+    const fullName = clean(input.fullName, 100);
+    const phone = clean(input.phone, 20);
+    const businessName = clean(input.businessName, 120);
+    const vehicleType = clean(input.vehicleType, 50);
+    const vehicleNumber = clean(input.vehicleNumber, 30);
+    const location = clean(input.location, 100);
+    const gpsAddress = clean(input.gpsAddress, 120);
+    const gpsLatitude = clean(input.gpsLatitude, 30);
+    const gpsLongitude = clean(input.gpsLongitude, 30);
+    const gpsAccuracy = clean(input.gpsAccuracy, 30);
+    const fuelFrequency = clean(input.fuelFrequency, 50);
+    const notes = clean(input.notes, 500);
+    const creditAmount = Number(input.creditAmount);
+    const selfieDataUrl = typeof input.selfieDataUrl === 'string' ? input.selfieDataUrl : '';
+
+    if (!fullName || !phone || !vehicleType || !vehicleNumber || !location || (!gpsAddress && (!gpsLatitude || !gpsLongitude)) || !Number.isFinite(creditAmount) || creditAmount <= 0 || input.consent !== true || input.verificationConsent !== true) {
+      return error('Please complete all required application and verification fields.', 400);
+    }
+
+    const match = selfieDataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    if (!match || match[2].length > 6000000) return error('Please provide a valid selfie image smaller than 4 MB.', 400);
+
+    const submittedAt = new Date().toISOString();
+    const [id] = await db.add('fuel_credit_applications', [{
+      fullName,
+      phone,
+      businessName,
+      vehicleType,
+      vehicleNumber,
+      location,
+      gpsAddress,
+      gpsLatitude,
+      gpsLongitude,
+      gpsAccuracy,
+      creditAmount,
+      fuelFrequency,
+      notes,
+      selfiePath: '',
+      verificationStatus: 'manual_review',
+      status: 'pending',
+      submittedAt,
+    }]);
+    if (!id) return error('Unable to save application.', 500);
+
+    const extension = match[1] === 'image/png' ? 'png' : match[1] === 'image/webp' ? 'webp' : 'jpg';
+    const selfiePath = 'applications/' + id + '/selfie.' + extension;
+    const [stored] = await storage.write([{ path: selfiePath, content: match[2], contentType: match[1] }]);
+    if (!stored) {
+      await db.delete('fuel_credit_applications', [id]);
+      return error('Unable to store verification selfie.', 500);
+    }
+
+    const [record] = await db.get('fuel_credit_applications', [id]);
+    if (record) await db.update('fuel_credit_applications', [{ id, record: { ...record, selfiePath } }]);
+    return json({ ok: true, reference: 'BBV-' + id.slice(0, 8).toUpperCase() }, 201);
+  }],
+  'GET /api/admin/applications': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async () => { const { items } = await db.list<{ submittedAt?: string; selfiePath?: string; [key: string]: unknown }>('fuel_credit_applications', { limit: 100 }); const output = await Promise.all(items.map(async (item) => { let selfieUrl = ''; if (typeof item.selfiePath === 'string' && item.selfiePath) { const [signed] = await storage.url([item.selfiePath]); selfieUrl = signed?.url || ''; } return { ...item, reference: 'BBV-' + item.id.slice(0, 8).toUpperCase(), selfieUrl }; })); output.sort((a,b)=>String(b['submittedAt']||'').localeCompare(String(a['submittedAt']||''))); return json({ items: output }); }],
+  'PUT /api/admin/applications/:id/status': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ params, body }) => { const nextStatus = clean((body as { status?: unknown } | null)?.status, 20); if (!['pending','approved','rejected'].includes(nextStatus)) return error('Invalid application status.', 400); const [record] = await db.get('fuel_credit_applications', [params.id]); if (!record) return error('Application not found.', 404); const [updated] = await db.update('fuel_credit_applications', [{ id: params.id, record: { ...record, status: nextStatus, reviewedAt: new Date().toISOString() } }]); if (!updated) return error('Unable to update application.', 500); return json({ ok: true, status: nextStatus }); }],
+  'POST /api/admin/applications/:id/register': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ params, body }) => { const [application]=await db.get<Record<string,unknown>>('fuel_credit_applications',[params.id]); if(!application)return error('Application not found.',404); if(application.status!=='approved')return error('Only approved applications can be registered.',400); if(application.customerId)return error('This application is already registered as a customer.',409); const requested=Number(application.creditAmount||0); const approvedLimit=Number((body as Record<string,unknown>|null)?.creditLimit ?? requested); if(!Number.isFinite(approvedLimit)||approvedLimit<=0)return error('Enter a valid approved credit limit.',400); const [customerId]=await db.add('fuel_credit_customers',[{fullName:clean(application.fullName,100),phone:clean(application.phone,20),vehicleNumber:clean(application.vehicleNumber,30),vehicleType:clean(application.vehicleType,50),businessName:clean(application.businessName,120),location:clean(application.location,100),gpsAddress:clean(application.gpsAddress,120),applicationId:params.id,creditLimit:approvedLimit,status:'active',createdAt:new Date().toISOString()}]); if(!customerId)return error('Unable to register customer.',500); const [newCustomer]=await db.get<Record<string,unknown>>('fuel_credit_customers',[customerId]); if(newCustomer)await db.update('fuel_credit_customers',[{id:customerId,record:{...newCustomer,customerCode:customerCode(customerId)}}]); const [updated]=await db.update('fuel_credit_applications',[{id:params.id,record:{...application,customerId,registeredAt:new Date().toISOString()}}]); if(!updated){await db.delete('fuel_credit_customers',[customerId]);return error('Unable to link registered customer.',500);} return json({ok:true,customerId},201); }],
+  'GET /api/admin/reports': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ query }) => { const from=clean(query?.from,20); const to=clean(query?.to,20); const {items:customers}=await db.list<Record<string,unknown>>('fuel_credit_customers',{limit:100}); const {items:transactions}=await db.list<{customerId?:string;type?:string;amount?:number;createdAt?:string}>('fuel_credit_transactions',{limit:500}); const filtered=transactions.filter(t=>{const d=String(t.createdAt||'').slice(0,10); return (!from||d>=from)&&(!to||d<=to);}); const fuelIssued=filtered.filter(t=>t.type==='fuel').reduce((s,t)=>s+Number(t.amount||0),0); const payments=filtered.filter(t=>t.type==='payment').reduce((s,t)=>s+Number(t.amount||0),0); const totalInterest=filtered.filter(t=>t.type==='interest_payment').reduce((s,t)=>s+Number(t.amount||0),0); const totalPenalties=filtered.filter(t=>t.type==='penalty').reduce((s,t)=>s+Number(t.amount||0),0); const creditIncome=totalInterest+totalPenalties; const allBalances=new Map<string,number>(); for(const t of transactions){const customerId=String(t.customerId||'');const current=allBalances.get(customerId)||0;const amount=Number(t.amount||0);const change=(t.type==='fuel'||t.type==='penalty')?amount:t.type==='payment'?-amount:0;allBalances.set(customerId,current+change);} const outstanding=Array.from(allBalances.values()).reduce((s,n)=>s+n,0); const totalLimits=customers.reduce((s,c)=>s+Number(c.creditLimit||0),0); const overdue=customers.filter(c=>{const bal=allBalances.get(String(c.id))||0;const due=String(c.dueDate||'');return bal>0&&!!due&&new Date(due+'T23:59:59').getTime()<Date.now();}).length; return json({totalCustomers:customers.length,activeCustomers:customers.filter(c=>c.status==='active').length,fuelIssued,payments,totalInterest,totalPenalties,creditIncome,outstanding,overdue,availableCredit:Math.max(0,totalLimits-outstanding),from,to}); }],
+  'GET /api/admin/customers': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async () => { const { items } = await db.list<Record<string,unknown>>('fuel_credit_customers', { limit: 100 }); return json({ items:items.map(item=>({...item,customerCode:clean(item.customerCode,30)||customerCode(String(item.id))})) }); }],
+  'POST /api/admin/customers': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ body }) => { const input=(body||{}) as Record<string,unknown>; const fullName=clean(input.fullName,100); const phone=clean(input.phone,20); const vehicleNumber=clean(input.vehicleNumber,30); const creditLimit=Number(input.creditLimit); if(!fullName||!phone||!Number.isFinite(creditLimit)||creditLimit<=0)return error('Name, phone and a valid credit limit are required.',400); const [id]=await db.add('fuel_credit_customers',[{fullName,phone,vehicleNumber,creditLimit,status:'active',createdAt:new Date().toISOString()}]); if(!id)return error('Unable to create customer.',500); const [created]=await db.get<Record<string,unknown>>('fuel_credit_customers',[id]); if(created)await db.update('fuel_credit_customers',[{id,record:{...created,customerCode:customerCode(id)}}]); return json({ok:true,id,customerCode:customerCode(id)},201); }],
+  'PUT /api/admin/customers/:id': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ params, body }) => { const input=(body||{}) as Record<string,unknown>; const [customer]=await db.get<Record<string,unknown>>('fuel_credit_customers',[params.id]); if(!customer)return error('Customer not found.',404); const fullName=clean(input.fullName ?? customer.fullName,100); const phone=clean(input.phone ?? customer.phone,20); const vehicleNumber=clean(input.vehicleNumber ?? customer.vehicleNumber,30); const vehicleType=clean(input.vehicleType ?? customer.vehicleType,50); const businessName=clean(input.businessName ?? customer.businessName,100); const location=clean(input.location ?? customer.location,150); const status=clean(input.status ?? customer.status,20); const creditLimit=Number(input.creditLimit ?? customer.creditLimit); const dueDate=clean(input.dueDate ?? customer.dueDate,20); const creditTerm=clean(input.creditTerm ?? customer.creditTerm ?? 'day',20); const penaltyPaused=Boolean(input.penaltyPaused ?? customer.penaltyPaused ?? false); const penaltyComment=clean(input.penaltyComment ?? customer.penaltyComment,300); if(!fullName||!phone||!Number.isFinite(creditLimit)||creditLimit<=0||!['active','suspended'].includes(status)||!['day','week','month'].includes(creditTerm))return error('Invalid customer details.',400); const [ok]=await db.update('fuel_credit_customers',[{id:params.id,record:{...customer,fullName,phone,vehicleNumber,vehicleType,businessName,location,creditLimit,status,dueDate,creditTerm,penaltyPaused,penaltyComment,updatedAt:new Date().toISOString()}}]); if(!ok)return error('Unable to update customer.',500); return json({ok:true}); }],
+  'GET /api/admin/customers/:id/transactions': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ params }) => { const [customer]=await db.get<Record<string,unknown>>('fuel_credit_customers',[params.id]); let { items }=await db.list<Record<string,unknown>>('fuel_credit_transactions',{filter:{customerId:params.id},limit:100}); if(customer&&!customer.penaltyPaused&&customer.dueDate){const due=new Date(String(customer.dueDate)+'T00:00:00Z');const now=new Date();const overdueDays=Math.floor((Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())-due.getTime())/86400000);if(overdueDays>0){const term=String(customer.creditTerm||'day');const rates:Record<string,number>={day:0.05,week:0.30,month:0.80};const periods:Record<string,number>={day:1,week:7,month:30};const required=Math.ceil(overdueDays/(periods[term]||1));const existing=new Set(items.filter(t=>t.type==='penalty').map(t=>Number(t.penaltyPeriod||0)));for(let period=1;period<=required;period++){if(existing.has(period))continue;const balance=items.reduce((s,t)=>s+(t.type==='payment'?-Number(t.amount||0):Number(t.amount||0)),0);if(balance<=0)break;const amount=balance*(rates[term]||0.05);const createdAt=new Date().toISOString();const [id]=await db.add('fuel_credit_transactions',[{customerId:params.id,type:'penalty',amount,note:'Overdue '+term+' penalty',penaltyPeriod:period,rate:rates[term]||0.05,createdAt}]);if(id){const [row]=await db.get<Record<string,unknown>>('fuel_credit_transactions',[id]);if(row)await db.update('fuel_credit_transactions',[{id,record:{...row,reference:transactionCode(id,'penalty')}}]);items.push({id,customerId:params.id,type:'penalty',amount,note:'Overdue '+term+' penalty',penaltyPeriod:period,rate:rates[term]||0.05,createdAt,reference:transactionCode(id,'penalty')});}}}} items.sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))); return json({items}); }],
+  'POST /api/admin/tokens/verify': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ body }) => {const token=clean(((body||{}) as Record<string,unknown>).token,40).toUpperCase();if(!token)return error('Enter a fuel token.',400);const listed=await db.list<Record<string,unknown>>('fuel_credit_transactions',{limit:500});const tx=listed.items.find(row=>String(row.fuelToken||'').trim().toUpperCase()===token);if(!tx)return error('Fuel token not found.',404);const [customer]=await db.get<Record<string,unknown>>('fuel_credit_customers',[String(tx.customerId||'')]);return json({ok:true,token,status:String(tx.tokenStatus||'active'),amount:Number(tx.principalAmount||tx.amount||0),issuedAt:String(tx.tokenIssuedAt||tx.createdAt||''),redeemedAt:String(tx.tokenRedeemedAt||''),customer:{customerCode:String(customer?.customerCode||''),fullName:String(customer?.fullName||''),phone:String(customer?.phone||''),vehicleNumber:String(customer?.vehicleNumber||'')}}); }],
+'POST /api/admin/tokens/redeem': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ body }) => {const token=clean(((body||{}) as Record<string,unknown>).token,40).toUpperCase();if(!token)return error('Enter a fuel token.',400);const listed=await db.list<Record<string,unknown>>('fuel_credit_transactions',{limit:500});const tx=listed.items.find(row=>String(row.fuelToken||'').trim().toUpperCase()===token);if(!tx)return error('Fuel token not found.',404);if(String(tx.tokenStatus||'')!=='active')return error('This fuel token has already been used.',400);const redeemedAt=new Date().toISOString();await db.update('fuel_credit_transactions',[{id:String(tx.id),record:{...tx,tokenStatus:'used',tokenRedeemedAt:redeemedAt}}]);return json({ok:true,token,status:'used',redeemedAt}); }],
+'POST /api/admin/customers/:id/transactions': [requireAuth(), requireAdminEmailAllowlist(ADMIN_EMAILS), async ({ params, body }) => { const input=(body||{}) as Record<string,unknown>; const type=clean(input.type,20); const amount=Number(input.amount); const note=clean(input.note,160); const creditTerm=clean(input.creditTerm ?? 'day',20); const acknowledged=Boolean(input.acknowledged); if(!['fuel','payment','interest_payment','redeem_token'].includes(type)||!Number.isFinite(amount)||amount<=0)return error('Choose a valid transaction type and enter a valid amount.',400); const [customer]=await db.get<Record<string,unknown>>('fuel_credit_customers',[params.id]); if(!customer)return error('Customer not found.',404); const {items}=await db.list<Record<string,unknown>>('fuel_credit_transactions',{filter:{customerId:params.id},limit:100}); const balance=items.reduce((sum,t)=>sum+((t.type==='fuel'||t.type==='penalty')?Number(t.amount||0):t.type==='payment'?-Number(t.amount||0):0),0); const creditLimit=Number(customer.creditLimit||0); if(type==='payment'&&balance<=0)return error('This customer has no outstanding balance to settle.',400);if(type==='payment'&&amount>balance+0.001)return error('Payment cannot exceed the outstanding balance of GH₵ '+balance.toFixed(2)+'.',400);if(type==='fuel'&&!acknowledged)return error('Customer acknowledgement is required before requesting fuel credit.',400); if(type==='fuel'&&customer.status==='suspended')return error('This customer is suspended from new fuel credit.',400); if(type==='fuel'&&balance+amount>creditLimit)return error('This fuel entry would exceed the customer credit limit.',400); const createdAt=new Date().toISOString(); const rates:Record<string,number>={day:0.05,week:0.30,month:0.80}; const rate=type==='fuel'?(rates[creditTerm]??0.05):0; const interestAmount=type==='fuel'?Math.round((amount*rate)+Number.EPSILON):0; const chargedAmount=type==='fuel'?amount:amount; let interestRows:Record<string,unknown>[]=[];if(type==='fuel'){interestRows=items.filter(t=>t.type==='interest_payment'&&t.usedForToken!==true);const paidInterest=interestRows.reduce((s,t)=>s+Number(t.amount||0),0);if(paidInterest+0.001<interestAmount)return error('Interest must be paid first. Required: GH₵ '+interestAmount.toFixed(2)+'. Available prepaid interest: GH₵ '+paidInterest.toFixed(2)+'.',400);} const agreementDueDate=type==='fuel'?clean(input.agreementDueDate ?? customer.dueDate,20):''; const acknowledgedAt=type==='fuel'?createdAt:''; const agreementText=type==='fuel'?'Customer acknowledged fuel credit principal, '+Math.round(rate*100)+'% '+creditTerm+' interest, expected repayment, due date and same-rate overdue penalty terms.':''; if(type==='interest_payment'){const [id]=await db.add('fuel_credit_transactions',[{customerId:params.id,type,amount,note,createdAt}]);if(!id)return error('Unable to save interest payment.',500);return json({ok:true,id,reference:transactionCode(id,'payment'),createdAt},201);} const fuelToken=type==='fuel'?'BBV-'+Math.random().toString(36).slice(2,6).toUpperCase()+'-'+Date.now().toString(36).slice(-5).toUpperCase():''; const [id]=await db.add('fuel_credit_transactions',[{customerId:params.id,type,amount:chargedAmount,principalAmount:amount,interestAmount,interestPaid:type==='fuel'?true:false,creditTerm:type==='fuel'?creditTerm:'',rate,note,agreementDueDate,acknowledged:type==='fuel'?true:false,acknowledgedAt,agreementText,fuelToken,tokenStatus:type==='fuel'?'active':'',tokenIssuedAt:type==='fuel'?createdAt:'',createdAt}]); if(!id)return error('Unable to save transaction.',500); const reference=transactionCode(id,type); const [created]=await db.get<Record<string,unknown>>('fuel_credit_transactions',[id]); if(created)await db.update('fuel_credit_transactions',[{id,record:{...created,reference}}]); if(type==='fuel'){let remaining=interestAmount;for(const row of interestRows){if(remaining<=0)break;const rowAmount=Number(row.amount||0);if(rowAmount<=remaining+0.001){await db.update('fuel_credit_transactions',[{id:String(row.id),record:{...row,usedForToken:true,usedForFuelTransactionId:id,usedAt:createdAt}}]);remaining-=rowAmount;}else{await db.update('fuel_credit_transactions',[{id:String(row.id),record:{...row,amount:rowAmount-remaining,usedForToken:false}}]);remaining=0;}}} const resultingBalance=type==='fuel'?balance+chargedAmount:balance-amount; return json({ok:true,id,reference,resultingBalance,createdAt,fuelToken},201); }],
+});

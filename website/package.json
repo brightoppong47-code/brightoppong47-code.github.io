@@ -1,0 +1,11 @@
+{
+  "name": "bestbryt-public-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/api.test.mjs",
+    "test:browser": "playwright test",
+    "build": "node build.mjs"
+  },
+  "devDependencies": { "@playwright/test": "1.58.2" }
+}
