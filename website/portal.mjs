@@ -23,6 +23,11 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
     $('#smsSignIn').hidden = true; $('#smsVerify').hidden = true; $('#accountControls').hidden = false;
     form.hidden = !['new', 'rejected'].includes(profile.status);
     $('#fuelRequestForm').hidden = profile.status !== 'verified';
+    if (profile.latestRequest) {
+      const latest = profile.latestRequest;
+      $('#fuelRequestStatus').textContent = `Latest fuel request: GH₵ ${Number(latest.amountGhs).toFixed(2)} · ${latest.status}. Reference: ${latest.reference}${latest.note ? '\n' + latest.note : ''}`;
+      if (latest.status !== 'pending') { requestId = ''; requestAmount = ''; }
+    }
     const labels = { new: 'Complete your customer registration below.', pending: 'Registration submitted. Waiting for admin or your assigned Risk Manager to verify your account.', verified: 'Your account is verified. You can request fuel below.', rejected: 'Your registration needs correction. Review the note and resubmit.' };
     message(`${profile.phone}\n${labels[profile.status] || 'Please contact your branch.'}${profile.reviewNote ? '\nReview note: ' + profile.reviewNote : ''}`);
   }
