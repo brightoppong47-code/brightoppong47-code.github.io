@@ -17,6 +17,11 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
   try { sessionToken = sessionStorage.getItem(storageKey) || ''; } catch { /* In-memory session remains available. */ }
   function message(text) { state.textContent = text; }
   const call = (type, name, args) => portalCall(config, type, name, args);
+  function showFuelToken(token, status = 'pending') {
+    $('#fuelTokenBox').hidden = !token || status !== 'pending';
+    $('#fuelTokenValue').textContent = token || '';
+    $('#fuelTokenCopyStatus').textContent = '';
+  }
   async function refresh() {
     if (!sessionToken) return;
     const profile = await call('query', 'myProfile', { sessionToken });
@@ -24,7 +29,12 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
     form.hidden = !['new', 'rejected'].includes(profile.status);
     $('#fuelRequestForm').hidden = profile.status !== 'verified';
     if (profile.latestRequest) {
-      const latest = profile.latestRequest;
+      let latest = profile.latestRequest;
+      if (latest.status === 'pending' && !latest.token) {
+        const issued = await call('mutation', 'ensureFuelToken', { sessionToken });
+        if (issued) latest = { ...latest, token: issued.token };
+      }
+      showFuelToken(latest.token, latest.status);
       $('#fuelRequestStatus').textContent = `Latest fuel request: GH₵ ${Number(latest.amountGhs).toFixed(2)} · ${latest.status}. Reference: ${latest.reference}${latest.note ? '\n' + latest.note : ''}`;
       if (latest.status !== 'pending') { requestId = ''; requestAmount = ''; }
     }
@@ -66,7 +76,7 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
   $('#refreshAccount').addEventListener('click', event => void run(event.target, refresh));
   $('#customerLogout').addEventListener('click', event => void run(event.target, async () => {
     await call('mutation', 'logout', { sessionToken }); sessionToken = ''; challengeId = ''; requestId = ''; requestAmount = '';
-    onRegistered(); $('#fuelRequestForm').reset(); $('#fuelRequestStatus').textContent = ''; $('#smsSignIn').reset(); $('#smsVerify').reset();
+    onRegistered(); showFuelToken(''); $('#fuelRequestForm').reset(); $('#fuelRequestStatus').textContent = ''; $('#smsSignIn').reset(); $('#smsVerify').reset();
     try { sessionStorage.removeItem(storageKey); } catch { /* memory only */ }
     form.hidden = true; $('#fuelRequestForm').hidden = true; $('#accountControls').hidden = true; $('#smsSignIn').hidden = false; message('Signed out.');
   }));
@@ -76,9 +86,14 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
       const amount = $('#fuelAmount').value;
       if (!requestId || requestAmount !== amount) { requestId = crypto.randomUUID(); requestAmount = amount; }
       const result = await call('mutation', 'requestFuel', { sessionToken, requestId, amountGhs: Number(amount) });
-      $('#fuelRequestStatus').textContent = 'Fuel request submitted for branch processing. Reference: ' + result.reference;
+      showFuelToken(result.token, result.status || 'pending');
+      $('#fuelRequestStatus').textContent = result.status && result.status !== 'pending' ? 'This fuel request was already processed. Refresh your account status.' : 'Fuel request submitted. Show the token below to admin or your branch secretary. Reference: ' + result.reference;
       // Keep the key until the amount changes so a repeat tap cannot create another request.
     });
+  });
+  $('#copyFuelToken').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#fuelTokenValue').textContent); $('#fuelTokenCopyStatus').textContent = 'Token copied.'; }
+    catch { $('#fuelTokenCopyStatus').textContent = 'Copy the token shown above or take a screenshot to show your branch.'; }
   });
   if (!config.membersEnabled) { message('Online customer registration is being prepared. Please contact our team.'); $('#smsSignIn button').disabled = true; return; }
   void call('query', 'publicBranches', {}).then(branches => {

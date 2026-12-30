@@ -19,7 +19,7 @@ async function fixture(page) {
         state.status = 'pending';
         if (state.failRegistration) { state.failRegistration = false; return route.abort('timedout'); }
         value = { status: 'pending' };
-      } else if (name === 'requestFuel') { value = { reference: 'fuel-test' }; state.latestRequest = { reference: 'fuel-test', amountGhs: 200, status: 'pending' }; }
+      } else if (name === 'requestFuel') { value = { reference: 'fuel-test', token: 'BBV-AB12-CD34-EF56-7890', status: 'pending' }; state.latestRequest = { ...value, amountGhs: 200 };  }
       else if (name === 'logout') value = null;
       else throw new Error('Unexpected external request: ' + call.path);
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify({ status: 'success', value }) });
@@ -91,6 +91,10 @@ test('SMS sign-in, GPS and selfie registration recover a lost response through a
   await page.locator('#fuelAmount').fill('200');
   await page.getByRole('button', { name: 'Request fuel', exact: true }).click();
   await expect(page.locator('#fuelRequestStatus')).toContainText('fuel-test');
+  await expect(page.locator('#fuelTokenValue')).toHaveText('BBV-AB12-CD34-EF56-7890');
+  await expect(page.locator('#fuelTokenBox')).toBeVisible();
+  await page.locator('#refreshAccount').click();
+  await expect(page.locator('#fuelTokenValue')).toHaveText('BBV-AB12-CD34-EF56-7890');
   await page.getByRole('button', { name: 'Request fuel', exact: true }).click();
   await expect.poll(() => calls.filter(c => c.path.endsWith(':requestFuel')).length).toBe(2);
   const fuel = calls.filter(c => c.path.endsWith(':requestFuel'));
@@ -98,6 +102,7 @@ test('SMS sign-in, GPS and selfie registration recover a lost response through a
   state.latestRequest = { ...state.latestRequest, status: 'fulfilled', note: 'Issued at branch' };
   await page.locator('#refreshAccount').click();
   await expect(page.locator('#fuelRequestStatus')).toContainText('fulfilled');
+  await expect(page.locator('#fuelTokenBox')).toBeHidden();
   await page.getByRole('button', { name: 'Request fuel', exact: true }).click();
   await expect.poll(() => calls.filter(c => c.path.endsWith(':requestFuel')).length).toBe(3);
   expect(calls.filter(c => c.path.endsWith(':requestFuel'))[2].args.requestId).not.toBe(fuel[0].args.requestId);
