@@ -457,3 +457,5 @@ footer {
 
 /* Customer account controls */
 [hidden]{display:none!important}#customerAccount{grid-column:1/-1;max-width:100%;margin-bottom:24px}#customerAccount form{display:grid;gap:12px}#customerAccount input{font-size:18px;padding:12px;border:1px solid #8795a6;border-radius:8px;color:#10203a}#accountControls{display:flex;gap:12px;flex-wrap:wrap}#accountStatus{white-space:pre-line}#fuelRequestForm{margin-top:24px}
+
+.fuelTokenBox{padding:1rem;border:2px solid #c79c31;border-radius:12px;background:#fff8e5;color:#142235}.fuelTokenBox strong{display:block;font-size:1.35rem;letter-spacing:.06em;overflow-wrap:anywhere;margin:.7rem 0}.fuelTokenBox p{margin:.7rem 0}

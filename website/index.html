@@ -140,7 +140,7 @@
     <label class="consent full"><input id="consent" name="consent" type="checkbox" required><span>I confirm these details are correct and agree that BEST BRYT VENTURES may contact me about this application.</span></label>
     <div class="full"><button class="btn primary submitBtn" type="submit">Submit Registration</button><p id="formStatus" class="formStatus" role="status" aria-live="polite"></p></div>
   </form>
-  <form id="fuelRequestForm" class="creditForm" hidden><div class="field"><label for="fuelAmount">Fuel requested (GH₵)</label><input id="fuelAmount" type="number" min="1" max="1000000" step="0.01" required></div><button class="btn primary" type="submit">Request fuel</button><p id="fuelRequestStatus" role="status" aria-live="polite"></p></form>
+  <form id="fuelRequestForm" class="creditForm" hidden><div class="field"><label for="fuelAmount">Fuel requested (GH₵)</label><input id="fuelAmount" type="number" min="1" max="1000000" step="0.01" required></div><button class="btn primary" type="submit">Request fuel</button><p id="fuelRequestStatus" role="status" aria-live="polite"></p><div id="fuelTokenBox" class="full fuelTokenBox" hidden><p>Your fuel request token</p><strong id="fuelTokenValue"></strong><button id="copyFuelToken" class="captureBtn" type="button">Copy token</button><p id="fuelTokenCopyStatus" role="status"></p><p>Show this token to admin or your branch secretary. They will review your details and confirm fuel issuance. Each token can be used once.</p></div></form>
 </section>
       <section class="contact" id="contact">
         <div>
