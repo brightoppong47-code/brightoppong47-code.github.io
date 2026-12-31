@@ -43,7 +43,7 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
       if (latest.status !== 'pending') { requestId = ''; requestAmount = ''; }
     }
     const labels = { new: 'Complete your customer registration below.', pending: 'Registration submitted. Waiting for admin or your assigned Risk Manager to verify your account.', verified: 'Your account is verified. You can request fuel below.', rejected: 'Your registration needs correction. Review the note and resubmit.' };
-    await history.refresh();
+    void history.refresh();
     message(`${profile.phone}\n${labels[profile.status] || 'Please contact your branch.'}${profile.reviewNote ? '\nReview note: ' + profile.reviewNote : ''}`);
   }
   async function run(button, task) {
