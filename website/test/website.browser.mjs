@@ -124,3 +124,25 @@ test('a manual GPS code clears captured coordinates', async ({ page }) => {
   await expect(page.locator('#signInPhone')).toHaveValue('');
   await expect(page.locator('#smsSignIn')).toBeVisible();
 });
+
+test('poster design loads its images and remains usable across phone, tablet and desktop widths', async ({ page }) => {
+  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 950 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('MOVE');
+    await expect(page.locator('.heroPhoto')).toBeVisible();
+    await expect.poll(() => page.locator('.heroPhoto').evaluate(img => img.complete && img.naturalWidth > 1000)).toBeTruthy();
+    await expect.poll(() => page.locator('.siteHeader .brand img').evaluate(img => img.complete && img.naturalWidth > 0)).toBeTruthy();
+    await page.locator('.customerVisualGrid').scrollIntoViewIfNeeded();
+    await expect.poll(() => page.locator('.customerVisualGrid img').evaluateAll(imgs => imgs.length === 4 && imgs.every(img => img.complete && img.naturalWidth > 0))).toBeTruthy();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+    await expect(page.locator('.quickActions a')).toHaveCount(4);
+    await expect(page.getByRole('link', { name: 'Register Online', exact: false })).toHaveAttribute('href', '#online-application');
+    await expect(page.locator('#smsSignIn')).toBeVisible();
+    await expect(page.locator('#fuelRequestForm')).toBeHidden();
+    if (width === 390 || width === 1440) {
+      await page.screenshot({ path: `browser-results/design-${width}.png`, fullPage: true });
+    }
+  }
+});
