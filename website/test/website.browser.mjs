@@ -20,13 +20,16 @@ async function fixture(page) {
         if (state.failRegistration) { state.failRegistration = false; return route.abort('timedout'); }
         value = { status: 'pending' };
       } else if (name === 'requestFuel') { value = { reference: 'fuel-test', token: 'BBV-AB12-CD34-EF56-7890', status: 'pending' }; state.latestRequest = { ...value, amountGhs: 200 };  }
+      else if (name === 'accountOverview' && state.historyUnavailable) return route.fulfill({contentType:'application/json',headers,body:JSON.stringify({status:'error',errorData:'Please sign in again.'})});
+      else if (name === 'accountOverview') value = state.status !== 'verified' ? {ready:false,status:state.status} : {ready:true,status:'verified',generatedAt:'2026-12-31T12:00:00Z',customer:{name:'Kojo Driver',accountNumber:'BBV-SW-001',branch:'Swedru',vehiclePlate:'GW123',active:true},outstandingGhs:150,overdueGhs:150,overdueCount:1,nextDueAt:'2026-12-30T12:00:00Z',repaymentsGhs:50,creditCount:2,paidCount:1};
+      else if (name === 'accountHistory') value = {page:call.args.section === 'credits' ? [{kind:'credit',reference:'credit1',principalGhs:200,interestGhs:10,interestCollectedUpfront:true,penaltyGhs:0,paidGhs:50,remainingGhs:150,status:'overdue',issuedAt:'2026-12-29T12:00:00Z',dueAt:'2026-12-30T12:00:00Z'}] : call.args.section === 'payments' ? [{kind:'payment',reference:'RECEIPT-1',amountGhs:50,recordedAt:'2026-12-30T10:00:00Z',method:'cash',creditReference:'credit1'}] : [{kind:'request',reference:'request1',amountGhs:200,status:'pending',createdAt:1798632000000,token:'BBV-1234-5678-ABCD-EF01'}],isDone:true,continueCursor:''};
       else if (name === 'logout') value = null;
       else throw new Error('Unexpected external request: ' + call.path);
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify({ status: 'success', value }) });
     }
     return route.abort();
   });
-  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:true,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
+  await page.route('**/config*.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:true,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
       const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
@@ -45,7 +48,7 @@ async function signIn(page) {
   await page.getByRole('button', { name: 'Verify code', exact: true }).click();
 }
 test('public homepage works on a phone and keeps unactivated accounts disabled', async ({ page }) => {
-  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
+  await page.route('**/config*.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('FUEL TODAY.');
@@ -126,7 +129,7 @@ test('a manual GPS code clears captured coordinates', async ({ page }) => {
 });
 
 test('poster design loads its images and remains usable across phone, tablet and desktop widths', async ({ page }) => {
-  await page.route('**/config.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
+  await page.route('**/config*.mjs', route => route.fulfill({ contentType: 'text/javascript', body: "export const config={membersEnabled:false,convexUrl:'https://example.convex.cloud',staffPortalUrl:'https://example.test/staff'};" }));
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 950 });
     await page.goto('/');
@@ -145,4 +148,22 @@ test('poster design loads its images and remains usable across phone, tablet and
       await page.screenshot({ path: `browser-results/design-${width}.png`, fullPage: true });
     }
   }
+});
+
+test('verified customers can inspect balances, due dates, payments and request tokens then clear private history on sign-out', async ({ page }) => {
+ const {state,calls}=await fixture(page);state.status='verified';await page.setViewportSize({width:390,height:844});await signIn(page);
+ await expect(page.locator('#customer-history')).toBeVisible();
+ await expect(page.locator('#historySummary')).toContainText('GH₵ 150.00');
+ await expect(page.locator('#historySummary')).toContainText('overdue');
+ await expect(page.locator('#historyEntries')).toContainText('30 Dec 2026');
+ await expect(page.locator('#historyEntries')).toContainText('collected upfront');
+ await page.getByRole('button',{name:'Payments',exact:true}).click();await expect(page.locator('#historyEntries')).toContainText('RECEIPT-1');
+ await page.getByRole('button',{name:'Online requests',exact:true}).click();await expect(page.locator('#historyEntries')).toContainText('BBV-1234-5678-ABCD-EF01');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ for(const c of calls.filter(c=>c.path.endsWith(':accountHistory')))expect(c.args).not.toHaveProperty('driverId');
+ state.historyUnavailable=true; await page.getByRole('button',{name:'Refresh my history',exact:true}).click();
+ await expect(page.locator('#historyStatus')).toContainText('Please sign in again.');
+ await expect(page.locator('#historySummary')).toBeEmpty();await expect(page.locator('#historyEntries')).toBeEmpty();
+ await page.locator('#customerLogout').click();await expect(page.locator('#customer-history')).toBeHidden();
+ await expect(page.locator('#historySummary')).toBeEmpty();await expect(page.locator('#historyEntries')).toBeEmpty();
 });

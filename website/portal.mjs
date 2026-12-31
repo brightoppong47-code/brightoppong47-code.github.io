@@ -1,3 +1,4 @@
+import { setupHistory } from './history.mjs';
 export async function portalCall(config, type, name, args, fetcher = fetch) {
   if (!config.membersEnabled) throw new Error('Online customer registration is being prepared. Please contact our team.');
   const url = new URL(config.convexUrl);
@@ -17,6 +18,7 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
   try { sessionToken = sessionStorage.getItem(storageKey) || ''; } catch { /* In-memory session remains available. */ }
   function message(text) { state.textContent = text; }
   const call = (type, name, args) => portalCall(config, type, name, args);
+  const history = setupHistory({ call, getSession: () => sessionToken });
   function showFuelToken(token, status = 'pending') {
     $('#fuelTokenBox').hidden = !token || status !== 'pending';
     $('#fuelTokenValue').textContent = token || '';
@@ -24,7 +26,9 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
   }
   async function refresh() {
     if (!sessionToken) return;
+    const currentSession = sessionToken;
     const profile = await call('query', 'myProfile', { sessionToken });
+    if (currentSession !== sessionToken) return;
     $('#smsSignIn').hidden = true; $('#smsVerify').hidden = true; $('#accountControls').hidden = false;
     form.hidden = !['new', 'rejected'].includes(profile.status);
     $('#fuelRequestForm').hidden = profile.status !== 'verified';
@@ -39,6 +43,7 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
       if (latest.status !== 'pending') { requestId = ''; requestAmount = ''; }
     }
     const labels = { new: 'Complete your customer registration below.', pending: 'Registration submitted. Waiting for admin or your assigned Risk Manager to verify your account.', verified: 'Your account is verified. You can request fuel below.', rejected: 'Your registration needs correction. Review the note and resubmit.' };
+    await history.refresh();
     message(`${profile.phone}\n${labels[profile.status] || 'Please contact your branch.'}${profile.reviewNote ? '\nReview note: ' + profile.reviewNote : ''}`);
   }
   async function run(button, task) {
@@ -75,8 +80,8 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
   });
   $('#refreshAccount').addEventListener('click', event => void run(event.target, refresh));
   $('#customerLogout').addEventListener('click', event => void run(event.target, async () => {
-    await call('mutation', 'logout', { sessionToken }); sessionToken = ''; challengeId = ''; requestId = ''; requestAmount = '';
-    onRegistered(); showFuelToken(''); $('#fuelRequestForm').reset(); $('#fuelRequestStatus').textContent = ''; $('#smsSignIn').reset(); $('#smsVerify').reset();
+    await call('mutation', 'logout', { sessionToken }).catch(() => null); sessionToken = ''; challengeId = ''; requestId = ''; requestAmount = '';
+    history.clear(); onRegistered(); showFuelToken(''); $('#fuelRequestForm').reset(); $('#fuelRequestStatus').textContent = ''; $('#smsSignIn').reset(); $('#smsVerify').reset();
     try { sessionStorage.removeItem(storageKey); } catch { /* memory only */ }
     form.hidden = true; $('#fuelRequestForm').hidden = true; $('#accountControls').hidden = true; $('#smsSignIn').hidden = false; message('Signed out.');
   }));
@@ -100,5 +105,5 @@ export function setupPortal({ config, form, readRegistration, onRegistered, setB
     const select = $('#branchId'); select.replaceChildren(new Option('Select your branch', ''));
     for (const branch of branches) select.add(new Option(branch.name, branch.id));
   }).catch(error => message(error.message));
-  if (sessionToken) void refresh().catch(() => { sessionToken = ''; try { sessionStorage.removeItem(storageKey); } catch { /* memory only */ } message('Please sign in with a new SMS code.'); });
+  if (sessionToken) void refresh().catch(() => { sessionToken = ''; history.clear(); try { sessionStorage.removeItem(storageKey); } catch { /* memory only */ } message('Please sign in with a new SMS code.'); });
 }
