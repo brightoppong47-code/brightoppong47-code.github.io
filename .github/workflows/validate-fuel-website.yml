@@ -18,8 +18,14 @@ jobs:
       - run: node --test website/test/*.test.mjs
       - run: npm ci
         working-directory: website
-      - run: npx playwright install chromium --with-deps
+      - name: Prepare browser for isolated tests
         working-directory: website
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            echo "BROWSER_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium --with-deps
+          fi
       - run: npm run test:browser
         working-directory: website
       - run: node website/build.mjs
