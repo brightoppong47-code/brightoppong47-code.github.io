@@ -11,7 +11,14 @@ async function fixture(page) {
       const call = JSON.parse(route.request().postData()); calls.push(call);
       const name = call.path.split(':')[1];
       let value;
-      if (name === 'publicBranches') value = [{ id: 'branch-test', name: 'Swedru' }];
+      if (call.path.startsWith('websitePayments:')) {
+        if (name === 'options') value = {enabled:!!state.paymentsEnabled,credits:[{reference:'credit1',dueAt:'2027-01-03T12:00:00Z',remainingGhs:150}]};
+        else if (name === 'recent') value = state.onlineRows || [];
+        else if (name === 'start') value = {reference:'BBV-PAY-'+ 'a'.repeat(32)};
+        else if (name === 'check') { state.onlineRows = [{reference:call.args.reference,creditReference:'credit1',amountGhs:150,appliedGhs:150,unallocatedGhs:0,status:'applied',paidAt:'2027-01-02T18:00:00Z'}]; value = {status:'applied'}; }
+        else if (name === 'receipt') value = {company:'BEST BRYT VENTURES',receiptNumber:'BBV-ONLINE-FIXTURE',customerName:'Kojo Driver',accountNumber:'BBV-SW-001',amountGhs:150,appliedGhs:150,unallocatedGhs:0,reference:call.args.reference,creditReference:'credit1',status:'applied',paidAt:'2027-01-02T18:00:00Z',method:'Paystack online payment'};
+        else throw new Error('Unexpected payment request: '+name);
+      } else if (name === 'publicBranches') value = [{ id: 'branch-test', name: 'Swedru' }];
       else if (name === 'requestCode') value = { challengeId: 'challenge-test', expiresIn: 300 };
       else if (name === 'verifyCode') value = { sessionToken: 'a'.repeat(64) };
       else if (name === 'myProfile') value = { phone: '0541234567', status: state.status, latestRequest: state.latestRequest || null };
@@ -40,8 +47,8 @@ async function fixture(page) {
   });
   return { calls, state };
 }
-async function signIn(page) {
-  await page.goto('/');
+async function signIn(page, url = '/') {
+  await page.goto(url);
   await page.getByLabel('Phone number', { exact: true }).fill('0541234567');
   await page.getByRole('button', { name: 'Send SMS code' }).click();
   await page.getByLabel('Six-digit SMS code').fill('123456');
@@ -166,4 +173,34 @@ test('verified customers can inspect balances, due dates, payments and request t
  await expect(page.locator('#historySummary')).toBeEmpty();await expect(page.locator('#historyEntries')).toBeEmpty();
  await page.locator('#customerLogout').click();await expect(page.locator('#customer-history')).toBeHidden();
  await expect(page.locator('#historySummary')).toBeEmpty();await expect(page.locator('#historyEntries')).toBeEmpty();
+});
+
+
+test('online checkout stays unavailable before activation', async ({page}) => {
+ const f = await fixture(page); f.state.status='verified'; await signIn(page);
+ await expect(page.locator('#onlinePayments')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Pay securely with Paystack'})).toHaveCount(0);
+ await expect(page.locator('#onlinePayments')).toContainText('Online checkout is being prepared');
+});
+test('private customer checkout sends the selected amount once and keeps a stable retry ID', async ({page}) => {
+ const f=await fixture(page); f.state.status='verified'; f.state.paymentsEnabled=true; await signIn(page);
+ await page.getByLabel('Email for payment receipt').fill('kojo@example.com');
+ await page.getByLabel('Payment amount (GH₵)').fill('50');
+ await page.getByRole('button',{name:'Pay securely with Paystack'}).click();
+ await expect.poll(()=>f.calls.filter(c=>c.path==='websitePayments:start').length).toBe(1);
+ const start=f.calls.find(c=>c.path==='websitePayments:start');
+ expect(start.args).toMatchObject({transactionId:'credit1',amountGhs:50,email:'kojo@example.com',sessionToken:'a'.repeat(64)});
+ expect(start.args.requestId).toBeTruthy();
+});
+test('a return URL never confirms payment without server verification and the receipt is downloadable', async ({page}) => {
+ const f=await fixture(page); f.state.status='verified'; const reference='BBV-PAY-'+ 'a'.repeat(32);
+ await signIn(page,'/?payment=return&reference='+reference);
+ await expect(page.getByRole('button',{name:'Check returned payment'})).toBeVisible();
+ expect(f.calls.filter(c=>c.path==='websitePayments:check')).toHaveLength(0);
+ await page.getByRole('button',{name:'Check returned payment'}).click();
+ await expect(page.locator('#onlinePayments')).toContainText('Payment applied');
+ const downloadEvent=page.waitForEvent('download'); await page.getByRole('button',{name:'Download receipt',exact:true}).click();
+ const download=await downloadEvent; expect(download.suggestedFilename()).toBe('BBV-ONLINE-FIXTURE.txt');
+ await page.getByRole('button',{name:'Sign out',exact:true}).click(); await expect(page.locator('#onlinePayments')).toBeHidden();
+ await expect(page.getByText('BBV-ONLINE-FIXTURE',{exact:true})).toHaveCount(0);
 });
