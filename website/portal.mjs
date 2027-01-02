@@ -4,7 +4,7 @@ export async function portalCall(config, type, name, args, fetcher = fetch) {
   const url = new URL(config.convexUrl);
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.convex.cloud')) throw new Error('Customer accounts are temporarily unavailable.');
   let response;
-  try { response = await fetcher(new URL('/api/' + type, url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', signal: AbortSignal.timeout(30000), body: JSON.stringify({ path: 'websiteMembers:' + name, format: 'json', args }) }); }
+  try { response = await fetcher(new URL('/api/' + type, url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', signal: AbortSignal.timeout(30000), body: JSON.stringify({ path: name.startsWith('websitePayments:') ? name : 'websiteMembers:' + name, format: 'json', args }) }); }
   catch { throw new Error('The connection could not be confirmed. Refresh your account status before trying again.'); }
   let data; try { data = await response.json(); } catch { throw new Error('The response could not be confirmed. Please try again later.'); }
   if (!response.ok || data.status !== 'success') throw new Error(typeof data.errorData === 'string' ? data.errorData : data.errorData?.message || 'Could not complete this request. Please try again later.');
